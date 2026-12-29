@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Amigo invisible</title>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@400;800&display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#2b1a4a;color:#fbf8ff;font:17px/1.5 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:26rem;margin:auto;padding:2rem 1.2rem}
+h1{font-size:2.6rem;line-height:1;margin:0 0 1.5rem}
+.tag{background:#ffd166;color:#2b1a4a;padding:2.8rem 1.4rem 1.6rem;border-radius:2rem 2rem .4rem .4rem;position:relative;text-align:center}
+.tag:before{content:"";position:absolute;top:1rem;left:calc(50% - .6rem);width:1.2rem;height:1.2rem;border-radius:50%;background:#2b1a4a}
+.big{font-size:2.3rem;font-weight:800;margin:.3rem 0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+input,button{font:inherit;padding:.7rem .9rem;border-radius:.5rem;border:2px solid #2b1a4a;box-sizing:border-box}
+input{width:100%;margin:.4rem 0;background:#fff;color:#000}
+button{background:#2b1a4a;color:#fff;border-color:#a991e0;cursor:pointer;margin:.2rem}
+li{margin:.4rem 0}a{color:#cbb8ff}
+</style>
+<main><h1>Amigo invisible</h1><div id="app">Cargando…</div><p id="msg" role="alert"></p></main>
+<script>
+// RELLENA ESTOS DOS (Supabase > Project Settings > API)
+const URL_SB = 'https://uskjyfuxljjxlrhvxbov.supabase.co';
+const KEY = 'sb_publishable_6pCWZqL78anejw_DbWLDyA_z9Or1Ldk';   // la publicable/anon, NUNCA la secreta
+
+const app = document.getElementById('app'), msg = document.getElementById('msg');
+let pass = '', timer;
+async function rpc(fn, body) {
+  const r = await fetch(`${URL_SB}/rest/v1/rpc/${fn}`, {method:'POST',
+    headers:{apikey:KEY,'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw Error(d?.message || 'No se pudo conectar');
+  return d;
+}
+// el() usa textContent: un nombre raro no puede inyectar HTML
+function el(tag, text = '', props = {}, kids = []) {
+  const e = Object.assign(document.createElement(tag), {textContent:text}, props);
+  e.append(...kids); return e;
+}
+const safe = f => async () => { msg.textContent = ''; try { await f(); } catch (e) { msg.textContent = e.message; } };
+const btn = (t, f) => el('button', t, {onclick:safe(f)});
+const link = t => location.href.split('#')[0] + '#t=' + t;
+const share = t => prompt('Enlace personal (cópialo y no lo compartas con nadie más):', link(t));
+
+async function home() {
+  const tk = localStorage.getItem('tk') || '';
+  const s = await rpc('estado', {p_token:tk});
+  const card = el('div', '', {className:'tag'});
+  const clock = el('div', '', {className:'big'});
+  const end = new Date(s.deadline);
+  if (s.done) {
+    if (s.me) {
+      const show = btn('Ver a quién regalo', () => { clock.textContent = s.target; show.remove(); });
+      card.append(el('p', `${s.me}, ¡ya está! Que nadie mire tu pantalla.`), clock, show);
+    } else card.append(el('p', 'El sorteo ya está hecho. Si te habías apuntado, pide tu enlace al organizador.'));
+  } else {
+    const open = end > Date.now();
+    card.append(el('p', s.me ? `${s.me}, ya estás en la lista. Tu amigo invisible se revela en` :
+      open ? 'Para apuntarte quedan' : 'El plazo ha terminado'));
+    if (open) card.append(clock);
+    else card.append(el('p', 'El sorteo necesita al menos 3 personas.'));
+    if (!s.me && open) {
+      const name = el('input', '', {placeholder:'Tu nombre', maxLength:30});
+      card.append(name, btn('Apuntarme', async () => {
+        localStorage.setItem('tk', await rpc('apuntar', {p_name:name.value})); await home(); }));
+    }
+    const tick = () => {
+      let x = Math.max(0, Math.floor((end - Date.now()) / 1000));
+      clock.textContent = `${x/86400|0}d ${x/3600%24|0}h ${x/60%60|0}m ${x%60}s`;
+      if (!x) { clearInterval(timer); safe(home)(); }
+    };
+    if (open) { tick(); clearInterval(timer); timer = setInterval(tick, 1000); }
+  }
+  if (s.me) card.append(btn('Guardar mi enlace', () => share(tk)));
+  app.replaceChildren(card, el('h2', `Apuntados (${s.names.length})`),
+    el('ul', '', {}, s.names.map(n => el('li', n))), el('a', 'Organizador', {href:'#admin'}));
+}
+
+const admin = (a, arg) => rpc('admin', {p_pass:pass, p_action:a, p_arg:arg});
+
+function login() {
+  const i = el('input', '', {type:'password', placeholder:'Contraseña'});
+  app.replaceChildren(i, btn('Entrar', async () => { pass = i.value; await admin('check'); await route(); }),
+    el('p', '', {}, [el('a', 'Volver', {href:'#'})]));
+}
+
+async function panel() {
+  const s = await rpc('estado', {p_token:''});
+  const when = el('input', '', {type:'datetime-local'});
+  const name = el('input', '', {placeholder:'Añadir a alguien sin móvil'});
+  const act = async (a, arg) => { const r = await admin(a, arg); await panel(); if (r.token) share(r.token); };
+  app.replaceChildren(
+    el('p', `Cierre: ${new Date(s.deadline).toLocaleString('es-ES')}. Sorteo: ${s.done ? 'hecho' : 'pendiente'}.`),
+    when, btn('Cambiar fecha', () => act('deadline', new Date(when.value).toISOString())),
+    name, btn('Añadir', () => act('add', name.value)),
+    el('ul', '', {}, s.names.map(n => el('li', n + ' ', {}, [
+      btn('Nuevo enlace', () => act('link', n)),
+      btn('Borrar', () => confirm(`¿Borrar a ${n}?`) && act('delete', n))]))),
+    btn('Anular sorteo', () => confirm('Todos tendrán un amigo nuevo. ¿Seguro?') && act('reset')),
+    el('p', '', {}, [el('a', 'Zona chivato', {href:'#chivato'}), ' · ', el('a', 'Volver', {href:'#'})]));
+}
+
+function spoiler() {
+  app.replaceChildren(el('div', '', {className:'tag'}, [
+    el('p', '⚠️ ALTO', {className:'big'}),
+    el('p', 'Vas a ver quién regala a quién, incluido quién te regala a ti. No se puede des-ver.'),
+    btn('No, sácame de aquí', () => { location.hash = 'admin'; }),
+    btn('Sí, quiero destripármelo', async () => {
+      if (!confirm('Última oportunidad. ¿Seguro?')) return;
+      const pairs = await admin('peek');
+      app.replaceChildren(el('ul', '', {}, pairs.map(([a,b]) => el('li', `${a} regala a ${b}`))),
+        el('a', 'Cerrar', {href:'#admin'}));
+    })]));
+}
+
+async function route() {
+  clearInterval(timer); msg.textContent = '';
+  const h = location.hash.slice(1);
+  if (h.startsWith('t=')) { localStorage.setItem('tk', h.slice(2)); history.replaceState(null, '', location.pathname); }
+  if (h === 'admin' || h === 'chivato') {
+    if (!pass) return login();
+    return h === 'admin' ? panel() : spoiler();
+  }
+  await home();
+}
+onhashchange = safe(route);
+safe(route)();
+</script>
+</html>
