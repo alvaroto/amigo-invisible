@@ -114,8 +114,15 @@ async function home() {
     else card.append(el('p', 'El sorteo necesita al menos 3 personas.'));
     if (open) {
       const name = el('input', '', {placeholder: mine.length ? 'Nombre de otra persona' : 'Tu nombre', maxLength:30});
-      card.append(name, btn(mine.length ? 'Apuntar en este móvil' : 'Apuntarme', async () => {
-        guardar(await rpc('apuntar', {p_name:name.value})); await home(); }));
+      const mio = el('input', '', {type:'checkbox', checked:true});
+      mio.style.width = 'auto';
+      card.append(name);
+      if (mine.length) card.append(el('label', '', {}, [mio, ` Yo (${mine[0].me}) miraré su regalo, así que no le tocará regalarme a mí`]), el('br'));
+      card.append(btn(mine.length ? 'Apuntar en este móvil' : 'Apuntarme', async () => {
+        const t = await rpc('apuntar', {p_name:name.value});
+        guardar(t);
+        if (mine.length && mio.checked) await rpc('cuidar', {p_resp:mine[0].tk, p_persona:t});
+        await home(); }));
     }
     mine.forEach(x => card.append(btn(`Guardar enlace de ${x.me}`, () => share(x.tk))));
     const tick = () => {
@@ -148,6 +155,12 @@ async function panel() {
     name, btn('Añadir', () => act('add', name.value)),
     el('ul', '', {}, s.names.map(n => el('li', n + ' ', {}, [
       btn('Nuevo enlace', () => act('link', n)),
+      btn('Quién mira', async () => {
+        const r = prompt(`¿Quién mira el regalo de ${n}? (vacío = nadie)`);
+        if (r === null) return;
+        await rpc('admin_cuida', {p_pass:pass, p_name:n, p_resp:r});
+        alert('Guardado');
+      }),
       btn('Borrar', () => confirm(`¿Borrar a ${n}?`) && act('delete', n))]))),
     btn('Anular sorteo', () => confirm('Todos tendrán un amigo nuevo. ¿Seguro?') && act('reset')),
     el('p', '', {}, [el('a', 'Zona chivato', {href:'#chivato'}), ' · ', el('a', 'Volver', {href:'#'})]));
