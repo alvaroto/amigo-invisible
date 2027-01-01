@@ -114,14 +114,11 @@ async function home() {
     else card.append(el('p', 'El sorteo necesita al menos 3 personas.'));
     if (open) {
       const name = el('input', '', {placeholder: mine.length ? 'Nombre de otra persona' : 'Tu nombre', maxLength:30});
-      const mio = el('input', '', {type:'checkbox', checked:true});
-      mio.style.width = 'auto';
       card.append(name);
-      if (mine.length) card.append(el('label', '', {}, [mio, ` Yo (${mine[0].me}) miraré su regalo, así que no le tocará regalarme a mí`]), el('br'));
       card.append(btn(mine.length ? 'Apuntar en este móvil' : 'Apuntarme', async () => {
         const t = await rpc('apuntar', {p_name:name.value});
         guardar(t);
-        if (mine.length && mio.checked) await rpc('cuidar', {p_resp:mine[0].tk, p_persona:t});
+        if (mine.length) await rpc('cuidar', {p_resp:mine[0].tk, p_persona:t});
         await home(); }));
     }
     mine.forEach(x => card.append(btn(`Guardar enlace de ${x.me}`, () => share(x.tk))));
